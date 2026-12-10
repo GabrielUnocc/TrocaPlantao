@@ -1,23 +1,38 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import { Stack } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Cores } from '@/constants/cores';
+import { AuthProvider } from '@/hooks/use-auth';
 
+const tema = {
+  ...DarkTheme,
+  colors: { ...DarkTheme.colors, background: Cores.fundo, card: Cores.superficie, primary: Cores.primaria },
+};
+
+// Layout raiz: Stack com o grupo (auth), as abas do colaborador (tabs),
+// as abas do gestor e o detalhe da troca.
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="login" options={{ headerShown: false }} />
-        <Stack.Screen name="register" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="gestor" options={{ headerShown: false }} />
-      </Stack>
-      <StatusBar style="light" />
-    </ThemeProvider>
+    <AuthProvider>
+      <ThemeProvider value={tema}>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(auth)" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="gestor" />
+          <Stack.Screen
+            name="troca/[id]"
+            options={{
+              headerShown: true,
+              title: 'Detalhes da troca',
+              headerStyle: { backgroundColor: Cores.superficie },
+              headerTintColor: Cores.texto,
+            }}
+          />
+        </Stack>
+        <StatusBar style="light" />
+      </ThemeProvider>
+    </AuthProvider>
   );
 }

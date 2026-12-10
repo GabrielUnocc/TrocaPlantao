@@ -4,17 +4,37 @@ Aplicativo mobile para atendentes de suporte (N1, N2, N3) e líderes/gestores so
 
 ## Funcionalidades
 
-- Cadastro e login de usuários
-- Publicação de solicitações de troca de turno
-- Seleção de equipe, data, turno e nível (N1, N2, N3 ou Líder)
-- Visualização e gerenciamento das próprias solicitações
+As regras completas estão em [REGRAS_DE_NEGOCIO.md](REGRAS_DE_NEGOCIO.md).
+
+**Colaborador**
+- Publica um plantão que não pode cumprir (com observação opcional)
+- Vê as trocas abertas da equipe e aceita cobrir um plantão
+- Cancela a própria troca, ou desiste de cobrir, enquanto o gestor não decide
+- Acompanha o status e o histórico de cada troca
+
+**Gestor**
+- Dashboard: pendentes, taxa de aprovação, trocas por equipe, próximas a vencer
+- Aprova, **aprova com ressalvas** ou reprova (motivo opcional); tudo fica no histórico
+- Escala do dia: quem trabalha em cada turno, já considerando as trocas aprovadas
 
 ## Tecnologias
 
-- [React Native](https://reactnative.dev/)
-- [Expo](https://expo.dev/) SDK 57
-- [Expo Router](https://docs.expo.dev/router/introduction/) (navegação baseada em arquivos)
-- TypeScript
+- [React Native](https://reactnative.dev/) + [Expo](https://expo.dev/) SDK 57 + TypeScript
+- [Expo Router](https://docs.expo.dev/router/introduction/): Stack, Tabs, grupo `(auth)` e rota dinâmica `troca/[id]`
+- Axios, NetInfo, AsyncStorage (cache offline) e SecureStore (token)
+- Backend: API REST em Node.js puro (sem dependências), dados salvos em JSON
+
+## Relação com as aulas
+
+| Aula | Onde aparece no projeto |
+|---|---|
+| React Native + Expo | Projeto criado com `create-expo-app`, roda no Expo Go |
+| Componentes Core | `View`, `Text`, `TextInput`, `Pressable`, `ScrollView`, `FlatList`, `SectionList` |
+| Atomic Design | `components/atoms` → `molecules` → `organisms` → `templates` → telas em `app/` |
+| Expo Router | `app/_layout.tsx` (Stack), `(auth)`, `(tabs)` e `gestor/` (Tabs), `router.replace` após o login |
+| Hooks, formulários e listas | `InputField` com label/attributes, `LoginForm`/`CadastroForm` com `useState` e erro, `TrocaListItem` → `TrocaList` (FlatList + `ListEmptyComponent`), `useEffect` |
+| Conectividade e API | `services/api.ts` (axios), `types/`, `hooks/useNetworkStatus.ts` (NetInfo), `services/cache.ts` (AsyncStorage com fallback), `services/tokenStorage.ts` (SecureStore), 4 estados (`hooks/useRequisicao.ts`) |
+| Gerar APK | `eas.json` + `eas build --platform android` |
 
 ---
 
@@ -24,10 +44,19 @@ Aplicativo mobile para atendentes de suporte (N1, N2, N3) e líderes/gestores so
 >
 > ```bash
 > git clone https://github.com/GabrielUnocc/TrocaPlantao.git
-> cd TrocaPlantao/TrocaPlantaoExpo
+> cd TrocaPlantao
+>
+> # Terminal 1 — backend (porta 3333)
+> node backend/server.js
+>
+> # Terminal 2 — app
+> cd TrocaPlantaoExpo
 > npm install
 > npx expo start
 > ```
+>
+> Logins de demonstração: colaborador `atendente@trocaplantao.com` / `123456` · gestor `gestor@trocaplantao.com` / `gestor123`
+> (outros colaboradores: `mariana@`, `rafael@`, `juliana@`, `ana@`, `beatriz@`, `paulo@` — todos com senha `123456`)
 
 ### 1. Pré-requisitos
 
@@ -63,7 +92,18 @@ npm install
 
 Pode demorar alguns minutos na primeira vez.
 
-### 4. Rodar o app
+### 4. Subir o backend
+
+Em um terminal, na raiz do repositório:
+
+```bash
+node backend/server.js
+```
+
+A API sobe em `http://0.0.0.0:3333`. Os dados ficam em `backend/data/db.json`.
+Para voltar aos dados de demonstração: `node backend/server.js --reset`.
+
+### 5. Rodar o app
 
 ```bash
 npx expo start
@@ -76,7 +116,16 @@ O terminal vai exibir um QR code:
 - **Emulador Android:** pressione `a` no terminal
 - **Navegador:** pressione `w` no terminal
 
-> O celular e o computador precisam estar na **mesma rede Wi-Fi**.
+> O celular e o computador precisam estar na **mesma rede Wi-Fi**. O app descobre sozinho o IP do
+> computador (o mesmo do Expo) e acessa a API na porta 3333. Se o firewall bloquear, libere a porta 3333.
+
+### 6. Gerar o APK
+
+No APK não existe o servidor do Expo, então informe o endereço do backend antes do build:
+
+```bash
+EXPO_PUBLIC_API_URL=http://SEU-IP:3333 eas build --platform android --profile preview
+```
 
 ### Scripts disponíveis
 
@@ -104,6 +153,9 @@ Verifique se celular e computador estão na mesma rede Wi-Fi. Se não resolver, 
 npx expo start --tunnel
 ```
 
+**"Não foi possível conectar ao servidor"**
+Confira se o backend está rodando (`node backend/server.js`), se o celular está na mesma rede e se a porta 3333 está liberada no firewall.
+
 **"Command not found: npm"**
 O Node.js não foi instalado corretamente. Reinstale pelo passo 1.
 
@@ -116,23 +168,26 @@ No terminal do Expo, pressione `r` para recarregar.
 
 ```
 TrocaPlantao/
-├── README.md
-└── TrocaPlantaoExpo/             # Projeto Expo (o app)
+├── REGRAS_DE_NEGOCIO.md
+├── backend/
+│   ├── server.js                 # API REST + regras de negócio
+│   └── seed.js                   # Dados de demonstração
+└── TrocaPlantaoExpo/             # App (Expo)
     ├── app/                      # Telas (rotas do Expo Router)
-    │   ├── _layout.tsx           # Layout raiz
-    │   ├── index.tsx             # Redireciona para /login
-    │   ├── login.tsx             # Tela de login
-    │   ├── register.tsx          # Tela de cadastro
-    │   └── (tabs)/
-    │       ├── _layout.tsx       # Barra de abas
-    │       ├── index.tsx         # Feed de trocas disponíveis
-    │       ├── criar.tsx         # Nova solicitação de troca
-    │       └── minhas-trocas.tsx # Perfil e histórico
+    │   ├── _layout.tsx           # Stack raiz + AuthProvider
+    │   ├── index.tsx             # Redireciona conforme sessão/perfil
+    │   ├── (auth)/               # login, register
+    │   ├── (tabs)/               # Colaborador: disponíveis, nova troca, minhas trocas
+    │   ├── gestor/               # Gestor: dashboard, aprovações, escala do dia
+    │   └── troca/[id].tsx        # Detalhe, ações e histórico da troca
     ├── components/
-    │   ├── atoms/                # InputField, PrimaryButton
-    │   └── ui/                   # Ícones
-    ├── hooks/
-    ├── assets/                   # Imagens e ícones do app
-    ├── app.json                  # Configurações do app
-    └── package.json              # Dependências e scripts
+    │   ├── atoms/                # AppText, InputField, PrimaryButton, Badge, Chip, Avatar
+    │   ├── molecules/            # LoginForm, CadastroForm, TrocaListItem, DecisaoForm, ...
+    │   ├── organisms/            # TopBar, TrocaList, EscalaList, HistoricoTimeline
+    │   └── templates/            # TelaTemplate
+    ├── services/                 # api.ts (axios), authApi, trocasApi, cache, tokenStorage
+    ├── hooks/                    # use-auth, useRequisicao, useNetworkStatus
+    ├── types/                    # usuario.ts, troca.ts
+    ├── constants/ · utils/
+    └── app.json · eas.json · package.json
 ```

@@ -1,387 +1,169 @@
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { STATUS_ATENDENTE_CONFIG, STATUS_CONFIG, diasAte, parseData } from '@/constants/gestor-data';
-import { conflitosDaTroca, isUrgente, useGestor } from '@/hooks/use-gestor';
+import { AppText } from '@/components/atoms/AppText';
+import { Carregando, ErroComRetry } from '@/components/molecules/EstadoTela';
+import { StatCard } from '@/components/molecules/StatCard';
+import { TelaTemplate } from '@/components/templates/TelaTemplate';
+import { Cores } from '@/constants/cores';
+import { STATUS_TROCA } from '@/constants/status';
+import { useRequisicao } from '@/hooks/useRequisicao';
+import { buscarDashboard } from '@/services/trocasApi';
+import { StatusTroca } from '@/types/troca';
+import { formatarData, textoPrazo } from '@/utils/datas';
 
-function StatCard({ label, valor, cor }: { label: string; valor: string; cor: string }) {
-  return (
-    <View style={styles.statCard}>
-      <Text style={[styles.statValor, { color: cor }]}>{valor}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
-  );
-}
+const LEGENDA: StatusTroca[] = ['aprovada', 'aguardando_gestor', 'reprovada'];
 
-export default function PainelScreen() {
+// RN13: dashboard do gestor
+export default function DashboardScreen() {
   const router = useRouter();
-  const { trocas, atendentes, limiteMensal } = useGestor();
+  const { estado, dados, erro, atualizando, recarregar, atualizar } = useRequisicao(buscarDashboard);
 
-  const pendentes = trocas.filter((t) => t.status === 'pendente');
-  const aprovadas = trocas.filter((t) => t.status === 'aprovada');
-  const recusadas = trocas.filter((t) => t.status === 'recusada');
-  const decididas = aprovadas.length + recusadas.length;
-  const taxa = decididas > 0 ? Math.round((aprovadas.length / decididas) * 100) : 0;
-  const urgentes = pendentes.filter(isUrgente);
-
-  const atencao = pendentes
-    .map((t) => ({ troca: t, conflitos: conflitosDaTroca(t, trocas, atendentes, limiteMensal) }))
-    .filter(({ troca, conflitos }) => isUrgente(troca) || conflitos.length > 0)
-    .sort((a, b) => diasAte(a.troca.dataTurno) - diasAte(b.troca.dataTurno));
-
-  const equipes = [...new Set(atendentes.map((a) => a.equipe))].map((equipe) => {
-    const daEquipe = trocas.filter((t) => t.equipe === equipe);
-    return {
-      equipe,
-      pendentes: daEquipe.filter((t) => t.status === 'pendente').length,
-      aprovadas: daEquipe.filter((t) => t.status === 'aprovada').length,
-      recusadas: daEquipe.filter((t) => t.status === 'recusada').length,
-      total: daEquipe.length,
-    };
-  });
-  const maiorTotal = Math.max(1, ...equipes.map((e) => e.total));
-
-  const recentes = trocas
-    .filter((t) => t.decididaEm)
-    .sort((a, b) => parseData(b.decididaEm!).getTime() - parseData(a.decididaEm!).getTime())
-    .slice(0, 4);
-
-  const indisponiveis = atendentes.filter((a) => a.status !== 'ativo');
-
-  return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.headerGreeting}>Olá, Gestor 👋</Text>
-            <Text style={styles.headerTitle}>Visão Geral</Text>
-          </View>
-          <TouchableOpacity
-            onPress={() =>
-              Alert.alert('Sair', 'Deseja sair da conta?', [
-                { text: 'Cancelar', style: 'cancel' },
-                { text: 'Sair', onPress: () => router.replace('/login') },
-              ])
-            }>
-            <Text style={styles.sairText}>Sair</Text>
-          </TouchableOpacity>
+  let conteudo;
+  if (estado === 'loading' || estado === 'idle') {
+    conteudo = <Carregando />;
+  } else if (estado === 'error' || !dados) {
+    conteudo = <ErroComRetry mensagem={erro} onRetry={recarregar} />;
+  } else {
+    const { porStatus } = dados;
+    const maiorTotal = Math.max(1, ...dados.porEquipe.map((e) => e.total));
+    conteudo = (
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} tintColor={Cores.primaria} />}>
+        <View style={styles.grade}>
+          <StatCard label="Aguardando você" valor={porStatus.aguardando_gestor} cor={Cores.alerta} />
+          <StatCard label="Taxa de aprovação" valor={`${dados.taxaAprovacao}%`} cor={Cores.primaria} />
+          <StatCard
+            label="Aprovadas (c/ ressalvas)"
+            valor={`${porStatus.aprovada + porStatus.aprovada_com_ressalvas} (${porStatus.aprovada_com_ressalvas})`}
+            cor={Cores.sucesso}
+          />
+          <StatCard label="Reprovadas" valor={porStatus.reprovada} cor={Cores.perigo} />
+          <StatCard label="Abertas (sem cobertura)" valor={porStatus.aberta} cor={Cores.roxo} />
+          <StatCard label="Escalados hoje" valor={dados.escaladosHoje} cor={Cores.textoSecundario} />
         </View>
 
-        <View style={styles.statsGrid}>
-          <StatCard label="Pendentes" valor={String(pendentes.length)} cor="#F5A623" />
-          <StatCard label="Urgentes (≤ 3 dias)" valor={String(urgentes.length)} cor="#F44336" />
-          <StatCard label="Aprovadas" valor={String(aprovadas.length)} cor="#4CAF50" />
-          <StatCard label="Taxa de aprovação" valor={`${taxa}%`} cor="#2775F6" />
+        <View style={styles.cabecalhoSecao}>
+          <AppText variant="subtitle">Próximas pendentes</AppText>
+          <Pressable onPress={() => router.navigate('/gestor/aprovacoes')}>
+            <AppText style={styles.link}>Ver todas</AppText>
+          </Pressable>
         </View>
-
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Precisam de atenção</Text>
-          <TouchableOpacity onPress={() => router.push('/gestor/aprovacoes')}>
-            <Text style={styles.verTodas}>Ver todas</Text>
-          </TouchableOpacity>
-        </View>
-        {atencao.length === 0 ? (
-          <View style={styles.box}>
-            <Text style={styles.vazioText}>✓ Nada urgente por agora.</Text>
+        {dados.proximasPendentes.length === 0 ? (
+          <View style={styles.caixa}>
+            <AppText>✓ Nenhuma troca aguardando aprovação.</AppText>
           </View>
         ) : (
-          atencao.map(({ troca, conflitos }) => {
-            const dias = diasAte(troca.dataTurno);
-            return (
-              <TouchableOpacity
-                key={troca.id}
-                style={styles.atencaoItem}
-                onPress={() => router.push('/gestor/aprovacoes')}>
-                <View style={styles.atencaoDias}>
-                  <Text style={styles.atencaoDiasNum}>{dias}</Text>
-                  <Text style={styles.atencaoDiasLabel}>{dias === 1 ? 'dia' : 'dias'}</Text>
-                </View>
-                <View style={styles.atencaoInfo}>
-                  <Text style={styles.atencaoNome} numberOfLines={1}>
-                    {troca.solicitante} ⇄ {troca.substituto}
-                  </Text>
-                  <Text style={styles.atencaoSub}>
-                    {troca.equipe} · {troca.dataTurno}
-                  </Text>
-                  {conflitos.length > 0 && (
-                    <Text style={styles.atencaoAlerta} numberOfLines={1}>
-                      ⚠ {conflitos[0]}
-                      {conflitos.length > 1 ? ` (+${conflitos.length - 1})` : ''}
-                    </Text>
-                  )}
-                </View>
-                <Text style={styles.chevron}>›</Text>
-              </TouchableOpacity>
-            );
-          })
+          dados.proximasPendentes.map((t) => (
+            <Pressable
+              key={t.id}
+              style={styles.pendente}
+              onPress={() => router.push({ pathname: '/troca/[id]', params: { id: t.id } })}>
+              <View style={styles.prazo}>
+                <AppText style={styles.prazoTexto}>{textoPrazo(t.plantao.data)}</AppText>
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText style={styles.forte} numberOfLines={1}>
+                  {t.solicitante.nome} ⇄ {t.aceitante?.nome}
+                </AppText>
+                <AppText variant="caption">
+                  {formatarData(t.plantao.data)} · {t.plantao.turno} · {t.solicitante.equipe}
+                </AppText>
+              </View>
+              <AppText style={styles.chevron}>›</AppText>
+            </Pressable>
+          ))
         )}
 
-        <Text style={[styles.sectionTitle, styles.sectionSpacing]}>Trocas por equipe</Text>
-        <View style={styles.box}>
-          {equipes.map((e) => (
-            <View key={e.equipe} style={styles.equipeRow}>
-              <View style={styles.equipeLabelRow}>
-                <Text style={styles.equipeNome}>{e.equipe}</Text>
-                <Text style={styles.equipeTotal}>{e.total}</Text>
+        <AppText variant="subtitle" style={styles.tituloSecao}>
+          Trocas por equipe
+        </AppText>
+        <View style={styles.caixa}>
+          {dados.porEquipe.map((e) => (
+            <View key={e.equipe} style={styles.equipe}>
+              <View style={styles.equipeLinha}>
+                <AppText style={styles.forte}>{e.equipe}</AppText>
+                <AppText variant="caption">{e.total} troca(s)</AppText>
               </View>
-              <View style={[styles.barra, { width: `${(e.total / maiorTotal) * 100}%` }]}>
-                {e.aprovadas > 0 && (
-                  <View style={{ flex: e.aprovadas, backgroundColor: STATUS_CONFIG.aprovada.color }} />
-                )}
-                {e.pendentes > 0 && (
-                  <View style={{ flex: e.pendentes, backgroundColor: STATUS_CONFIG.pendente.color }} />
-                )}
-                {e.recusadas > 0 && (
-                  <View style={{ flex: e.recusadas, backgroundColor: STATUS_CONFIG.recusada.color }} />
-                )}
+              <View style={styles.trilho}>
+                <View style={[styles.barra, { width: `${(e.total / maiorTotal) * 100}%` }]}>
+                  {e.aprovadas > 0 ? <View style={{ flex: e.aprovadas, backgroundColor: STATUS_TROCA.aprovada.cor }} /> : null}
+                  {e.pendentes > 0 ? (
+                    <View style={{ flex: e.pendentes, backgroundColor: STATUS_TROCA.aguardando_gestor.cor }} />
+                  ) : null}
+                  {e.reprovadas > 0 ? (
+                    <View style={{ flex: e.reprovadas, backgroundColor: STATUS_TROCA.reprovada.cor }} />
+                  ) : null}
+                  {e.total - e.aprovadas - e.pendentes - e.reprovadas > 0 ? (
+                    <View
+                      style={{ flex: e.total - e.aprovadas - e.pendentes - e.reprovadas, backgroundColor: Cores.borda }}
+                    />
+                  ) : null}
+                </View>
               </View>
             </View>
           ))}
           <View style={styles.legenda}>
-            {(['aprovada', 'pendente', 'recusada'] as const).map((s) => (
+            {LEGENDA.map((s) => (
               <View key={s} style={styles.legendaItem}>
-                <View style={[styles.legendaCor, { backgroundColor: STATUS_CONFIG[s].color }]} />
-                <Text style={styles.legendaText}>{STATUS_CONFIG[s].label}</Text>
+                <View style={[styles.legendaCor, { backgroundColor: STATUS_TROCA[s].cor }]} />
+                <AppText variant="caption">{STATUS_TROCA[s].label}</AppText>
               </View>
             ))}
+            <View style={styles.legendaItem}>
+              <View style={[styles.legendaCor, { backgroundColor: Cores.borda }]} />
+              <AppText variant="caption">Abertas/canceladas</AppText>
+            </View>
           </View>
         </View>
 
-        {indisponiveis.length > 0 && (
-          <>
-            <Text style={[styles.sectionTitle, styles.sectionSpacing]}>Fora da escala</Text>
-            <View style={styles.box}>
-              {indisponiveis.map((a) => (
-                <View key={a.matricula} style={styles.recenteRow}>
-                  <View style={styles.atencaoInfo}>
-                    <Text style={styles.recenteNome}>
-                      {a.nome} · {a.nivel}
-                    </Text>
-                    {a.retornoEm && <Text style={styles.atencaoSub}>Retorno em {a.retornoEm}</Text>}
-                  </View>
-                  <Text style={[styles.recenteStatus, { color: STATUS_ATENDENTE_CONFIG[a.status].color }]}>
-                    {STATUS_ATENDENTE_CONFIG[a.status].label}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </>
-        )}
-
-        <Text style={[styles.sectionTitle, styles.sectionSpacing]}>Decisões recentes</Text>
-        <View style={styles.box}>
-          {recentes.length === 0 ? (
-            <Text style={styles.vazioText}>Nenhuma decisão ainda.</Text>
-          ) : (
-            recentes.map((t) => (
-              <View key={t.id} style={styles.recenteRow}>
-                <View style={styles.atencaoInfo}>
-                  <Text style={styles.recenteNome} numberOfLines={1}>
-                    {t.solicitante} ⇄ {t.substituto}
-                  </Text>
-                  <Text style={styles.atencaoSub}>{t.decididaEm}</Text>
-                </View>
-                <Text style={[styles.recenteStatus, { color: STATUS_CONFIG[t.status].color }]}>
-                  {STATUS_CONFIG[t.status].label}
-                </Text>
-              </View>
-            ))
-          )}
-        </View>
+        <Pressable style={[styles.caixa, styles.atalho]} onPress={() => router.navigate('/gestor/escala')}>
+          <AppText style={styles.forte}>📅 Ver quem trabalha hoje</AppText>
+          <AppText style={styles.chevron}>›</AppText>
+        </Pressable>
       </ScrollView>
-    </SafeAreaView>
+    );
+  }
+
+  return (
+    <TelaTemplate titulo="Visão geral" subtitulo="Olá, gestor 👋">
+      {conteudo}
+    </TelaTemplate>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0F1923',
-  },
-  scroll: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-  },
-  header: {
+  scroll: { padding: 16, paddingBottom: 32 },
+  grade: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  cabecalhoSecao: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 4,
-    paddingTop: 16,
-    paddingBottom: 16,
-  },
-  headerGreeting: {
-    fontSize: 14,
-    color: '#596579',
-    marginBottom: 2,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  sairText: {
-    color: '#F44336',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 24,
-  },
-  statCard: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    backgroundColor: '#162030',
-    borderRadius: 14,
-    padding: 14,
-  },
-  statValor: {
-    fontSize: 26,
-    fontWeight: 'bold',
-  },
-  statLabel: {
-    fontSize: 12,
-    color: '#8A96A8',
-    marginTop: 2,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  sectionSpacing: {
     marginTop: 24,
     marginBottom: 10,
   },
-  verTodas: {
-    color: '#2775F6',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  box: {
-    backgroundColor: '#162030',
-    borderRadius: 14,
-    padding: 14,
-  },
-  vazioText: {
-    color: '#596579',
-    fontSize: 14,
-  },
-  atencaoItem: {
+  tituloSecao: { marginTop: 24, marginBottom: 10 },
+  link: { color: Cores.primaria, fontWeight: '600' },
+  caixa: { backgroundColor: Cores.superficie, borderRadius: 14, padding: 14 },
+  pendente: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#162030',
+    gap: 12,
+    backgroundColor: Cores.superficie,
     borderRadius: 14,
     padding: 12,
     marginBottom: 8,
   },
-  atencaoDias: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    backgroundColor: '#2A1616',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  atencaoDiasNum: {
-    color: '#F44336',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  atencaoDiasLabel: {
-    color: '#F44336',
-    fontSize: 10,
-  },
-  atencaoInfo: {
-    flex: 1,
-  },
-  atencaoNome: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  atencaoSub: {
-    color: '#596579',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  atencaoAlerta: {
-    color: '#F5A623',
-    fontSize: 12,
-    marginTop: 4,
-  },
-  chevron: {
-    color: '#596579',
-    fontSize: 24,
-    marginLeft: 8,
-  },
-  equipeRow: {
-    marginBottom: 12,
-  },
-  equipeLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  equipeNome: {
-    color: '#FFFFFF',
-    fontSize: 13,
-  },
-  equipeTotal: {
-    color: '#8A96A8',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  barra: {
-    flexDirection: 'row',
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    gap: 2,
-  },
-  legenda: {
-    flexDirection: 'row',
-    gap: 14,
-    marginTop: 4,
-  },
-  legendaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendaCor: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendaText: {
-    color: '#8A96A8',
-    fontSize: 12,
-  },
-  recenteRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  recenteNome: {
-    color: '#FFFFFF',
-    fontSize: 14,
-  },
-  recenteStatus: {
-    color: '#8A96A8',
-    fontSize: 12,
-    fontWeight: '700',
-    marginLeft: 8,
-  },
+  prazo: { backgroundColor: '#2A2010', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 10, minWidth: 74 },
+  prazoTexto: { color: Cores.alerta, fontWeight: 'bold', fontSize: 12, textAlign: 'center' },
+  forte: { color: Cores.texto, fontWeight: '600' },
+  chevron: { fontSize: 22, color: Cores.textoFraco },
+  equipe: { marginBottom: 14 },
+  equipeLinha: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+  trilho: { height: 10, backgroundColor: Cores.superficieAlta, borderRadius: 5, overflow: 'hidden' },
+  barra: { flexDirection: 'row', height: 10 },
+  legenda: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  legendaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendaCor: { width: 10, height: 10, borderRadius: 2 },
+  atalho: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16 },
 });

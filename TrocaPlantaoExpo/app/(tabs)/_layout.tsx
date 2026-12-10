@@ -1,51 +1,47 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import React from 'react';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Cores } from '@/constants/cores';
+import { useAuth } from '@/hooks/use-auth';
 
+// Bottom Bar do colaborador (Tabs do Expo Router)
 export default function TabLayout() {
+  const { usuario, carregando } = useAuth();
+  if (!carregando && !usuario) return <Redirect href="/login" />;
+  if (usuario?.perfil === 'gestor') return <Redirect href="/gestor" />;
+
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#2775F6',
-        tabBarInactiveTintColor: '#596579',
-        tabBarStyle: {
-          backgroundColor: '#162030',
-          borderTopColor: '#1E2A38',
-        },
+        tabBarActiveTintColor: Cores.primaria,
+        tabBarInactiveTintColor: Cores.textoFraco,
+        tabBarStyle: { backgroundColor: Cores.superficie, borderTopColor: Cores.superficieAlta },
         headerShown: false,
         tabBarButton: HapticTab,
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Trocas',
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={26} name="arrow.2.squarepath" color={color} />
-          ),
+          title: 'Disponíveis',
+          tabBarIcon: ({ color }) => <IconSymbol size={26} name="arrow.2.squarepath" color={color} />,
         }}
       />
       <Tabs.Screen
         name="criar"
         options={{
-          title: 'Criar',
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={26} name="plus.circle.fill" color={color} />
-          ),
+          title: 'Nova troca',
+          tabBarIcon: ({ color }) => <IconSymbol size={26} name="plus.circle.fill" color={color} />,
         }}
       />
       <Tabs.Screen
         name="minhas-trocas"
         options={{
-          title: 'Minhas Trocas',
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={26} name="person.fill" color={color} />
-          ),
+          title: 'Minhas trocas',
+          tabBarIcon: ({ color }) => <IconSymbol size={26} name="person.fill" color={color} />,
         }}
       />
-      <Tabs.Screen name="explore" options={{ href: null }} />
-      <Tabs.Screen name="demo" options={{ href: null }} />
     </Tabs>
   );
 }
