@@ -137,7 +137,14 @@ export default function DetalheTrocaScreen() {
 
         {/* Ações do colaborador */}
         {!ehGestor && troca.status === 'aberta' && !souSolicitante ? (
-          <PrimaryButton title="Aceitar e cobrir plantão" onPress={handleAceitar} loading={processando} />
+          troca.bloqueio ? (
+            <View style={[styles.caixa, styles.caixaAlerta]}>
+              <AppText variant="label">Você não pode cobrir este plantão</AppText>
+              <AppText style={styles.textoCaixa}>{troca.bloqueio}</AppText>
+            </View>
+          ) : (
+            <PrimaryButton title="Aceitar e cobrir plantão" onPress={handleAceitar} loading={processando} />
+          )
         ) : null}
         {!ehGestor && ativa && (souSolicitante || (souAceitante && troca.status === 'aguardando_gestor')) ? (
           <PrimaryButton
@@ -151,6 +158,12 @@ export default function DetalheTrocaScreen() {
         {/* Decisão do gestor */}
         {ehGestor && troca.status === 'aguardando_gestor' ? (
           <View style={styles.card}>
+            {troca.bloqueioAprovacao ? (
+              <View style={[styles.caixa, styles.caixaAlerta, styles.avisoDecisao]}>
+                <AppText variant="label">Aprovar violaria a escala de {troca.aceitante?.nome}</AppText>
+                <AppText style={styles.textoCaixa}>{troca.bloqueioAprovacao}</AppText>
+              </View>
+            ) : null}
             <DecisaoForm onSubmit={handleDecisao} />
           </View>
         ) : null}
@@ -178,6 +191,8 @@ const styles = StyleSheet.create({
   aguardando: { fontStyle: 'italic' },
   caixa: { backgroundColor: Cores.superficieAlta, borderRadius: 12, padding: 12, marginTop: 12 },
   caixaGestor: { borderLeftWidth: 3, borderLeftColor: Cores.alerta },
+  caixaAlerta: { borderLeftWidth: 3, borderLeftColor: Cores.perigo, marginTop: 0 },
+  avisoDecisao: { marginBottom: 12 },
   textoCaixa: { color: Cores.texto, marginTop: 4 },
   historico: { marginTop: 4 },
   historicoTitulo: { marginBottom: 14 },

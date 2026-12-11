@@ -1,4 +1,4 @@
-import { SectionList, StyleSheet, View } from 'react-native';
+import { Pressable, SectionList, StyleSheet, View } from 'react-native';
 import { AppText } from '../atoms/AppText';
 import { Avatar } from '../atoms/Avatar';
 import { Badge } from '../atoms/Badge';
@@ -6,8 +6,15 @@ import { ListaVazia } from '../molecules/EstadoTela';
 import { Cores } from '@/constants/cores';
 import { ItemEscala } from '@/types/troca';
 
+type EscalaListProps = {
+  itens: ItemEscala[];
+  cabecalho?: React.ReactElement;
+  onRemover?: (item: ItemEscala) => void; // RN20: gestor tira o plantão da escala
+  removendoId?: string | null;
+};
+
 // RN14: quem trabalha no dia, agrupado por turno
-export function EscalaList({ itens, cabecalho }: { itens: ItemEscala[]; cabecalho?: React.ReactElement }) {
+export function EscalaList({ itens, cabecalho, onRemover, removendoId }: EscalaListProps) {
   const turnos = [...new Set(itens.map((i) => i.turno))];
   const secoes = turnos.map((turno) => ({ turno, data: itens.filter((i) => i.turno === turno) }));
 
@@ -34,8 +41,29 @@ export function EscalaList({ itens, cabecalho }: { itens: ItemEscala[]; cabecalh
                 Cobrindo {item.cobrindo.nome} (troca aprovada)
               </AppText>
             ) : null}
+            {item.origem === 'gestor' ? (
+              <AppText variant="caption" style={styles.extra}>
+                Escalado pelo gestor
+              </AppText>
+            ) : null}
+            {item.emTroca ? (
+              <AppText variant="caption" style={styles.cobrindo}>
+                Troca em andamento
+              </AppText>
+            ) : null}
           </View>
-          {item.cobrindo ? <Badge label="Troca" color={Cores.alerta} background="#2A2010" /> : null}
+          <View style={styles.direita}>
+            {item.cobrindo ? <Badge label="Troca" color={Cores.alerta} background="#2A2010" /> : null}
+            {onRemover && item.podeRemover ? (
+              <Pressable
+                onPress={() => onRemover(item)}
+                disabled={removendoId === item.plantaoId}
+                accessibilityLabel={`Remover ${item.colaborador.nome} da escala`}
+                style={styles.remover}>
+                <AppText style={styles.removerTexto}>{removendoId === item.plantaoId ? '...' : 'Remover'}</AppText>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       )}
       ListEmptyComponent={<ListaVazia titulo="Ninguém escalado neste dia" />}
@@ -60,4 +88,8 @@ const styles = StyleSheet.create({
   info: { flex: 1 },
   nome: { color: Cores.texto, fontWeight: '600' },
   cobrindo: { color: Cores.alerta, marginTop: 2 },
+  extra: { color: Cores.roxo, marginTop: 2 },
+  direita: { alignItems: 'flex-end', gap: 6 },
+  remover: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 8, borderWidth: 1, borderColor: '#4A2020' },
+  removerTexto: { color: Cores.perigo, fontSize: 12, fontWeight: '600' },
 });

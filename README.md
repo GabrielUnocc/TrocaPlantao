@@ -16,6 +16,8 @@ As regras completas estão em [REGRAS_DE_NEGOCIO.md](REGRAS_DE_NEGOCIO.md).
 - Dashboard: pendentes, taxa de aprovação, trocas por equipe, próximas a vencer
 - Aprova, **aprova com ressalvas** ou reprova (motivo opcional); tudo fica no histórico
 - Escala do dia: quem trabalha em cada turno, já considerando as trocas aprovadas
+- Escala 12x36 gerada automaticamente; o gestor pode escalar ou remover pessoas
+- Regras de jornada validadas no servidor: um plantão por dia, 11h de descanso entre plantões (CLT art. 66) e no máximo 60h em 7 dias
 
 ## Tecnologias
 
@@ -171,6 +173,7 @@ TrocaPlantao/
 ├── REGRAS_DE_NEGOCIO.md
 ├── backend/
 │   ├── server.js                 # API REST + regras de negócio
+│   ├── jornada.js                # Regras de jornada (descanso, limite semanal)
 │   └── seed.js                   # Dados de demonstração
 └── TrocaPlantaoExpo/             # App (Expo)
     ├── app/                      # Telas (rotas do Expo Router)
@@ -179,7 +182,8 @@ TrocaPlantao/
     │   ├── (auth)/               # login, register
     │   ├── (tabs)/               # Colaborador: disponíveis, nova troca, minhas trocas
     │   ├── gestor/               # Gestor: dashboard, aprovações, escala do dia
-    │   └── troca/[id].tsx        # Detalhe, ações e histórico da troca
+    │   ├── troca/[id].tsx        # Detalhe, ações e histórico da troca
+    │   └── escala/nova.tsx       # Gestor escala um colaborador
     ├── components/
     │   ├── atoms/                # AppText, InputField, PrimaryButton, Badge, Chip, Avatar
     │   ├── molecules/            # LoginForm, CadastroForm, TrocaListItem, DecisaoForm, ...

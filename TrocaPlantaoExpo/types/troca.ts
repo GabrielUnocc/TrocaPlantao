@@ -38,7 +38,8 @@ export type Troca = {
   solicitante: UsuarioResumo;
   aceitante: UsuarioResumo | null;
   historico: EventoHistorico[];
-  voceJaTrabalha?: boolean; // só nas listas do colaborador
+  bloqueio?: string | null; // colaborador: motivo de não poder cobrir (regras de jornada)
+  bloqueioAprovacao?: string | null; // gestor: motivo de a aprovação violar a escala
 };
 
 export type Dashboard = {
@@ -61,6 +62,15 @@ export type ItemEscala = {
   plantaoId: string;
   data: string;
   turno: string;
+  origem: 'automatica' | 'gestor';
   colaborador: UsuarioResumo;
   cobrindo: UsuarioResumo | null;
+  emTroca: boolean;
+  podeRemover: boolean;
 };
+
+// Turnos da escala 12x36 (iguais aos do backend)
+export const TURNOS = ['07:00 – 19:00', '19:00 – 07:00'] as const;
+export type Turno = (typeof TURNOS)[number];
+
+export type Candidato = UsuarioResumo & { bloqueio: string | null };

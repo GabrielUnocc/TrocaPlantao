@@ -1,21 +1,48 @@
 import { useCallback, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/atoms/AppText';
+import { PrimaryButton } from '@/components/atoms/PrimaryButton';
 import { Carregando, ErroComRetry } from '@/components/molecules/EstadoTela';
 import { EscalaList } from '@/components/organisms/EscalaList';
 import { TelaTemplate } from '@/components/templates/TelaTemplate';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Cores } from '@/constants/cores';
 import { useRequisicao } from '@/hooks/useRequisicao';
-import { buscarEscala } from '@/services/trocasApi';
+import { mensagemDeErro } from '@/services/api';
+import { buscarEscala, removerPlantao } from '@/services/trocasApi';
+import { ItemEscala } from '@/types/troca';
+import { avisar, confirmar } from '@/utils/dialogos';
 import { diaDaSemana, formatarData, hojeIso, somarDias, textoPrazo } from '@/utils/datas';
 
 // RN14: lista de funcionários que trabalham em um dia escolhido
+// RN19/RN20: o gestor escala ou tira pessoas, sempre validado pelas regras de jornada no servidor
 export default function EscalaScreen() {
+  const router = useRouter();
   const [data, setData] = useState(hojeIso());
+  const [removendoId, setRemovendoId] = useState<string | null>(null);
   const buscar = useCallback(() => buscarEscala(data), [data]);
   const { estado, dados, erro, recarregar } = useRequisicao(buscar);
   const ehHoje = data === hojeIso();
+  const passado = data < hojeIso();
+
+  async function handleRemover(item: ItemEscala) {
+    const ok = await confirmar(
+      'Remover da escala',
+      `${item.colaborador.nome} deixa de trabalhar em ${formatarData(item.data)} (${item.turno}). A alteração fica registrada.`,
+      'Remover'
+    );
+    if (!ok) return;
+    setRemovendoId(item.plantaoId);
+    try {
+      await removerPlantao(item.plantaoId);
+      recarregar();
+    } catch (e) {
+      avisar('Não foi possível remover', mensagemDeErro(e));
+    } finally {
+      setRemovendoId(null);
+    }
+  }
 
   return (
     <TelaTemplate titulo="Escala do dia" subtitulo="Quem trabalha em cada turno">
@@ -39,6 +66,15 @@ export default function EscalaScreen() {
         </Pressable>
       ) : null}
 
+      {!passado ? (
+        <View style={styles.escalar}>
+          <PrimaryButton
+            title="Escalar colaborador"
+            onPress={() => router.push({ pathname: '/escala/nova', params: { data } })}
+          />
+        </View>
+      ) : null}
+
       {estado === 'loading' || estado === 'idle' ? (
         <Carregando />
       ) : estado === 'error' ? (
@@ -46,7 +82,9 @@ export default function EscalaScreen() {
       ) : (
         <EscalaList
           itens={dados ?? []}
-          cabecalho={<AppText variant="caption">{dados?.length ?? 0} colaborador(es) escalado(s)</AppText>}
+          onRemover={handleRemover}
+          removendoId={removendoId}
+          cabecalho={<AppText variant="caption" style={styles.contador}>{dados?.length ?? 0} colaborador(es) escalado(s)</AppText>}
         />
       )}
     </TelaTemplate>
@@ -66,4 +104,6 @@ const styles = StyleSheet.create({
   dataBox: { flex: 1, alignItems: 'center' },
   hoje: { alignSelf: 'center', marginTop: 8 },
   hojeTexto: { color: Cores.primaria, fontWeight: '600' },
+  escalar: { marginHorizontal: 16, marginTop: 12 },
+  contador: { marginTop: 12 },
 });

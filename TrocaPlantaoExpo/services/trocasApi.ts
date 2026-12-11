@@ -1,4 +1,13 @@
-import { DecisaoGestor, Dashboard, ItemEscala, MeuPlantao, StatusTroca, Troca } from '@/types/troca';
+import {
+  Candidato,
+  DecisaoGestor,
+  Dashboard,
+  ItemEscala,
+  MeuPlantao,
+  StatusTroca,
+  Troca,
+  Turno,
+} from '@/types/troca';
 import { api } from './api';
 import { comCache } from './cache';
 
@@ -68,4 +77,19 @@ export function buscarDashboard(): Promise<Dashboard> {
 export async function buscarEscala(data: string): Promise<ItemEscala[]> {
   const response = await api.get<ItemEscala[]>('/escala', { params: { data } });
   return response.data;
+}
+
+// Gestão da escala pelo gestor (RN19 e RN20)
+export async function buscarCandidatos(data: string, turno: Turno): Promise<Candidato[]> {
+  const response = await api.get<Candidato[]>('/escala/candidatos', { params: { data, turno } });
+  return response.data;
+}
+
+export async function escalarColaborador(usuarioId: string, data: string, turno: Turno) {
+  const response = await api.post('/escala', { usuarioId, data, turno });
+  return response.data;
+}
+
+export async function removerPlantao(plantaoId: string, motivo?: string) {
+  await api.delete(`/escala/${plantaoId}`, { params: { motivo } });
 }

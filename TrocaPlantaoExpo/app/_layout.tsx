@@ -30,6 +30,15 @@ export default function RootLayout() {
               headerTintColor: Cores.texto,
             }}
           />
+          <Stack.Screen
+            name="escala/nova"
+            options={{
+              headerShown: true,
+              title: 'Escalar colaborador',
+              headerStyle: { backgroundColor: Cores.superficie },
+              headerTintColor: Cores.texto,
+            }}
+          />
         </Stack>
         <StatusBar style="light" />
       </ThemeProvider>

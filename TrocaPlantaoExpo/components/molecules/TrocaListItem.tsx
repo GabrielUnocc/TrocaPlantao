@@ -15,6 +15,7 @@ export type AcaoItem = {
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
+  aviso?: string; // motivo exibido acima do botão (ex.: regra de jornada)
 };
 
 type TrocaListItemProps = {
@@ -66,6 +67,7 @@ export function TrocaListItem({ troca, onPress, acao, papel }: TrocaListItemProp
 
       {acao ? (
         <View style={styles.acao}>
+          {acao.aviso ? <AppText style={styles.aviso}>{acao.aviso}</AppText> : null}
           <PrimaryButton {...acao} />
         </View>
       ) : null}
@@ -92,4 +94,5 @@ const styles = StyleSheet.create({
   parecer: { color: Cores.alerta },
   papel: { marginTop: 2 },
   acao: { marginTop: 8 },
+  aviso: { color: Cores.alerta, fontSize: 13, marginBottom: 8 },
 });

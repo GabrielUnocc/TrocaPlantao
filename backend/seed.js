@@ -1,5 +1,6 @@
 // Dados iniciais do banco (gerados com datas relativas a hoje).
 const crypto = require('node:crypto');
+const { TURNOS } = require('./jornada');
 
 function hashSenha(senha) {
   return crypto.createHash('sha256').update(senha).digest('hex');
@@ -12,8 +13,6 @@ function isoDaqui(dias) {
   return d.toISOString().slice(0, 10);
 }
 
-const TURNOS = ['07:00 – 19:00', '19:00 – 07:00'];
-
 const USUARIOS = [
   { id: 'u-gestor', nome: 'Gestor da Área', matricula: 'GES-00001', email: 'gestor@trocaplantao.com', senha: 'gestor123', perfil: 'gestor', equipe: 'Suporte TI', nivel: 'Líder' },
   { id: 'u-1', nome: 'Atendente Teste', matricula: 'MAT-99999', email: 'atendente@trocaplantao.com', senha: '123456', perfil: 'colaborador', equipe: 'Suporte TI', nivel: 'N2' },
@@ -25,22 +24,30 @@ const USUARIOS = [
   { id: 'u-7', nome: 'Paulo Saraiva', matricula: 'MAT-55555', email: 'paulo@trocaplantao.com', senha: '123456', perfil: 'colaborador', equipe: 'Atendimento', nivel: 'N2' },
 ];
 
-// Escala em rodízio: cada colaborador trabalha em dias alternados,
-// com turnos diferentes, de 20 dias atrás até 30 dias à frente.
+// Escala 12x36: cada colaborador trabalha 12h e folga 36h (dias alternados),
+// sempre no mesmo turno. O padrão fica salvo no usuário (escalaPadrao) para o
+// servidor continuar gerando a escala automaticamente nos dias seguintes.
+// O índice distribui as pessoas para cada equipe ter os dois turnos cobertos.
+function padraoDoIndice(indice, aPartirDe) {
+  const primeiroDia = aPartirDe + (((aPartirDe + indice) % 2) + 2) % 2;
+  return { turno: TURNOS[Math.floor(indice / 2) % 2], inicio: isoDaqui(primeiroDia) };
+}
+
+function plantaoAutomatico(usuarioId, data, turno) {
+  return { id: `p-${usuarioId}-${data}`, usuarioId, data, turno, origem: 'automatica' };
+}
+
 function gerarEscala(usuarios) {
   const plantoes = [];
-  const colaboradores = usuarios.filter((u) => u.perfil === 'colaborador');
-  for (let dia = -20; dia <= 30; dia++) {
-    colaboradores.forEach((u, i) => {
-      if ((dia + i) % 2 !== 0) return;
-      plantoes.push({
-        id: `p-${u.id}-${dia + 20}`,
-        usuarioId: u.id,
-        data: isoDaqui(dia),
-        turno: TURNOS[Math.floor((dia + 20 + i) / 2) % 2],
-      });
+  usuarios
+    .filter((u) => u.perfil === 'colaborador')
+    .forEach((u, i) => {
+      u.escalaPadrao = padraoDoIndice(i, -20);
+      u.escalaGeradaAte = isoDaqui(30);
+      for (let dia = -20; dia <= 30; dia++) {
+        if ((dia + i) % 2 === 0) plantoes.push(plantaoAutomatico(u.id, isoDaqui(dia), u.escalaPadrao.turno));
+      }
     });
-  }
   return plantoes;
 }
 
@@ -80,11 +87,11 @@ function criarBanco() {
   novaTroca('t-10', 'u-3', 4, () => ({}));
   novaTroca('t-2', 'u-6', 7, () => ({ observacao: '' }));
   // Aguardando gestor
-  novaTroca('t-3', 'u-2', 3, () => ({
+  novaTroca('t-3', 'u-4', 3, () => ({
     aceitanteId: 'u-3',
     status: 'aguardando_gestor',
     observacao: 'Casamento de um familiar.',
-    historico: [evento(-3, 'u-2', 'criada'), evento(-1, 'u-3', 'aceita')],
+    historico: [evento(-3, 'u-4', 'criada'), evento(-1, 'u-3', 'aceita')],
   }));
   novaTroca('t-4', 'u-5', 2, () => ({
     aceitanteId: 'u-6',
@@ -95,16 +102,16 @@ function criarBanco() {
   novaTroca('t-5', 'u-1', 8, () => ({ observacao: 'Prova da faculdade.' }));
   // Já decididas
   novaTroca('t-6', 'u-4', -5, () => ({
-    aceitanteId: 'u-1',
+    aceitanteId: 'u-3',
     status: 'aprovada',
-    historico: [evento(-10, 'u-4', 'criada'), evento(-9, 'u-1', 'aceita'), evento(-8, 'u-gestor', 'aprovada')],
+    historico: [evento(-10, 'u-4', 'criada'), evento(-9, 'u-3', 'aceita'), evento(-8, 'u-gestor', 'aprovada')],
   }));
-  novaTroca('t-7', 'u-7', -4, () => ({
+  novaTroca('t-7', 'u-5', -4, () => ({
     aceitanteId: 'u-6',
     status: 'aprovada_com_ressalvas',
     parecerGestor: 'Aprovada, mas evitar trocas em semana de fechamento.',
     historico: [
-      evento(-9, 'u-7', 'criada'),
+      evento(-9, 'u-5', 'criada'),
       evento(-8, 'u-6', 'aceita'),
       evento(-7, 'u-gestor', 'aprovada_com_ressalvas', 'Aprovada, mas evitar trocas em semana de fechamento.'),
     ],
@@ -130,4 +137,4 @@ function criarBanco() {
   return { usuarios, plantoes, trocas, tokens: {} };
 }
 
-module.exports = { criarBanco, hashSenha };
+module.exports = { criarBanco, hashSenha, isoDaqui, padraoDoIndice, plantaoAutomatico };

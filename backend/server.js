@@ -8,7 +8,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { criarBanco, hashSenha } = require('./seed');
+const { criarBanco, hashSenha, padraoDoIndice, plantaoAutomatico } = require('./seed');
+const { TURNOS, somarDiasIso, diferencaDias, motivoBloqueio, jaComecou } = require('./jornada');
 
 const PORTA = Number(process.env.PORT) || 3333;
 const ARQUIVO_DB = path.join(__dirname, 'data', 'db.json');
@@ -30,6 +31,8 @@ function salvar(banco = db) {
 }
 
 const db = carregarBanco();
+db.registrosEscala ??= [];
+db.plantoesRemovidos ??= [];
 
 // ---------- Utilidades ----------
 
@@ -60,8 +63,13 @@ function resumoUsuario(id) {
 }
 
 // Monta a troca no formato que o app consome (com plantão e pessoas expandidos)
+function buscarPlantao(id) {
+  // Plantões removidos da escala continuam visíveis no histórico das trocas antigas
+  return db.plantoes.find((p) => p.id === id) || db.plantoesRemovidos.find((p) => p.id === id);
+}
+
 function trocaCompleta(t) {
-  const plantao = db.plantoes.find((p) => p.id === t.plantaoId);
+  const plantao = buscarPlantao(t.plantaoId);
   return {
     ...t,
     plantao: plantao ? { id: plantao.id, data: plantao.data, turno: plantao.turno } : null,
@@ -85,8 +93,46 @@ function exigirPerfil(usuario, perfil) {
   if (usuario.perfil !== perfil) throw new ErroHttp(403, 'Ação não permitida para o seu perfil.');
 }
 
-function trabalhaNoDia(usuarioId, data) {
-  return db.plantoes.some((p) => p.usuarioId === usuarioId && p.data === data);
+function registrarEscala(gestor, acao, plantao, motivo) {
+  db.registrosEscala.push({
+    em: new Date().toISOString(),
+    porId: gestor.id,
+    acao,
+    usuarioId: plantao.usuarioId,
+    data: plantao.data,
+    turno: plantao.turno,
+    motivo: motivo || undefined,
+  });
+}
+
+// ---------- Escala automática (RN15) ----------
+// Mantém a escala 12x36 de cada colaborador gerada até 30 dias à frente.
+// Dias já gerados não são recriados: se o gestor removeu um plantão, ele continua removido.
+const DIAS_GERADOS = 30;
+
+function estenderEscala(usuario) {
+  if (usuario.perfil !== 'colaborador' || !usuario.escalaPadrao) return 0;
+  const limite = somarDiasIso(hojeIso(), DIAS_GERADOS);
+  let dia = usuario.escalaGeradaAte ? somarDiasIso(usuario.escalaGeradaAte, 1) : usuario.escalaPadrao.inicio;
+  if (dia < hojeIso()) dia = hojeIso();
+  let criados = 0;
+  for (; dia <= limite; dia = somarDiasIso(dia, 1)) {
+    const dias = diferencaDias(usuario.escalaPadrao.inicio, dia);
+    if (dias < 0 || dias % 2 !== 0) continue;
+    const plantao = plantaoAutomatico(usuario.id, dia, usuario.escalaPadrao.turno);
+    // Se o gestor já colocou a pessoa em algo que conflita, a regra vence a geração automática
+    if (!motivoBloqueio(db.plantoes, usuario.id, plantao) && !db.plantoes.some((p) => p.id === plantao.id)) {
+      db.plantoes.push(plantao);
+      criados++;
+    }
+  }
+  usuario.escalaGeradaAte = limite;
+  return criados;
+}
+
+function estenderEscalas() {
+  const total = db.usuarios.reduce((soma, u) => soma + estenderEscala(u), 0);
+  if (total) salvar();
 }
 
 // ---------- Rotas ----------
@@ -131,7 +177,11 @@ rota('POST', '/auth/register', ({ corpo }) => {
     perfil: 'colaborador',
     senhaHash: hashSenha(senha),
   };
+  // RN15: quem entra já recebe a escala 12x36 a partir de amanhã
+  const indice = db.usuarios.filter((u) => u.perfil === 'colaborador').length;
+  usuario.escalaPadrao = padraoDoIndice(indice, 1);
   db.usuarios.push(usuario);
+  estenderEscala(usuario);
   salvar();
   return usuarioPublico(usuario);
 }, { publica: true });
@@ -178,23 +228,35 @@ rota('GET', '/trocas', ({ usuario, query }) => {
   return lista
     .map((t) => {
       const completa = trocaCompleta(t);
-      // Avisa o app quando o colaborador não pode aceitar por já estar escalado (RN04)
+      // Avisa o app quando o colaborador não pode aceitar (RN04 + regras de jornada)
       if (usuario.perfil === 'colaborador' && t.status === 'aberta' && completa.plantao) {
-        completa.voceJaTrabalha = trabalhaNoDia(usuario.id, completa.plantao.data);
+        completa.bloqueio = motivoBloqueio(db.plantoes, usuario.id, completa.plantao);
       }
       return completa;
     })
     .sort((a, b) => (a.plantao?.data ?? '').localeCompare(b.plantao?.data ?? ''));
 });
 
-rota('GET', '/trocas/:id', ({ params }) => trocaCompleta(buscarTroca(params.id)));
+rota('GET', '/trocas/:id', ({ usuario, params }) => {
+  const troca = buscarTroca(params.id);
+  const completa = trocaCompleta(troca);
+  // O gestor já vê, antes de decidir, se aprovar violaria a escala de quem aceitou
+  if (usuario.perfil === 'gestor' && troca.status === 'aguardando_gestor' && completa.plantao) {
+    completa.bloqueioAprovacao = motivoBloqueio(db.plantoes, troca.aceitanteId, completa.plantao);
+  }
+  // O colaborador vê, antes de aceitar, se a escala dele permite cobrir o plantão
+  if (usuario.perfil === 'colaborador' && troca.status === 'aberta' && troca.solicitanteId !== usuario.id && completa.plantao) {
+    completa.bloqueio = motivoBloqueio(db.plantoes, usuario.id, completa.plantao);
+  }
+  return completa;
+});
 
 // RN01 + RN02
 rota('POST', '/trocas', ({ usuario, corpo }) => {
   exigirPerfil(usuario, 'colaborador');
   const plantao = db.plantoes.find((p) => p.id === corpo.plantaoId);
   if (!plantao || plantao.usuarioId !== usuario.id) throw new ErroHttp(400, 'Escolha um plantão seu.');
-  if (plantao.data < hojeIso()) throw new ErroHttp(400, 'Não é possível trocar um plantão que já passou.');
+  if (jaComecou(plantao)) throw new ErroHttp(400, 'Não é possível trocar um plantão que já começou.');
   if (db.trocas.some((t) => t.plantaoId === plantao.id && STATUS_ATIVOS.includes(t.status))) {
     throw new ErroHttp(409, 'Já existe uma troca ativa para este plantão.');
   }
@@ -224,9 +286,9 @@ rota('POST', '/trocas/:id/aceitar', ({ usuario, params }) => {
   if (troca.status !== 'aberta') throw new ErroHttp(409, 'Esta troca não está mais disponível.');
   if (troca.solicitanteId === usuario.id) throw new ErroHttp(400, 'Você não pode aceitar a sua própria troca.');
   if (solicitante.equipe !== usuario.equipe) throw new ErroHttp(403, 'A troca é de outra equipe.');
-  if (trabalhaNoDia(usuario.id, plantao.data)) {
-    throw new ErroHttp(409, 'Você já está escalado neste dia.');
-  }
+  if (jaComecou(plantao)) throw new ErroHttp(409, 'Este plantão já começou.');
+  const motivo = motivoBloqueio(db.plantoes, usuario.id, plantao);
+  if (motivo) throw new ErroHttp(409, `Você não pode cobrir este plantão. ${motivo}`);
   troca.aceitanteId = usuario.id;
   troca.status = 'aguardando_gestor';
   registrar(troca, usuario, 'aceita');
@@ -267,8 +329,11 @@ rota('POST', '/trocas/:id/decisao', ({ usuario, params, corpo }) => {
   }
   if (decisao !== 'reprovada') {
     const plantao = db.plantoes.find((p) => p.id === troca.plantaoId);
-    if (trabalhaNoDia(troca.aceitanteId, plantao.data)) {
-      throw new ErroHttp(409, 'Quem aceitou já está escalado neste dia.');
+    if (!plantao || jaComecou(plantao)) throw new ErroHttp(409, 'O plantão já começou; reprove a troca.');
+    // A escala pode ter mudado depois do aceite: as regras são conferidas de novo
+    const motivo = motivoBloqueio(db.plantoes, troca.aceitanteId, plantao);
+    if (motivo) {
+      throw new ErroHttp(409, `Aprovar violaria a escala de ${resumoUsuario(troca.aceitanteId).nome}. ${motivo}`);
     }
     plantao.usuarioId = troca.aceitanteId;
   }
@@ -324,26 +389,107 @@ rota('GET', '/gestor/dashboard', ({ usuario }) => {
 });
 
 // RN14 — quem trabalha em um dia
+function validarData(data) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data || '')) throw new ErroHttp(400, 'Data inválida. Use AAAA-MM-DD.');
+  return data;
+}
+
+function trocaAtivaDoPlantao(plantaoId) {
+  return db.trocas.find((t) => t.plantaoId === plantaoId && STATUS_ATIVOS.includes(t.status));
+}
+
 rota('GET', '/escala', ({ usuario, query }) => {
   exigirPerfil(usuario, 'gestor');
-  const data = query.data || hojeIso();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new ErroHttp(400, 'Data inválida. Use AAAA-MM-DD.');
+  const data = validarData(query.data || hojeIso());
   return db.plantoes
     .filter((p) => p.data === data)
     .map((p) => {
       const troca = db.trocas.find(
         (t) => t.plantaoId === p.id && (t.status === 'aprovada' || t.status === 'aprovada_com_ressalvas')
       );
+      const emTroca = trocaAtivaDoPlantao(p.id);
       return {
         plantaoId: p.id,
         data: p.data,
         turno: p.turno,
+        origem: p.origem || 'automatica',
         colaborador: resumoUsuario(p.usuarioId),
         // Se o plantão veio de uma troca aprovada, mostra quem era o titular
         cobrindo: troca ? resumoUsuario(troca.solicitanteId) : null,
+        emTroca: Boolean(emTroca),
+        podeRemover: !jaComecou(p) && !emTroca,
       };
     })
     .sort((a, b) => a.turno.localeCompare(b.turno) || a.colaborador.nome.localeCompare(b.colaborador.nome));
+});
+
+// RN19 — quem o gestor pode escalar em uma data/turno (com o motivo de quem não pode)
+rota('GET', '/escala/candidatos', ({ usuario, query }) => {
+  exigirPerfil(usuario, 'gestor');
+  const data = validarData(query.data);
+  const turno = query.turno;
+  if (!TURNOS.includes(turno)) throw new ErroHttp(400, 'Turno inválido.');
+  const encerrado = jaComecou({ data, turno });
+  return db.usuarios
+    .filter((u) => u.perfil === 'colaborador')
+    .map((u) => ({
+      ...resumoUsuario(u.id),
+      bloqueio: encerrado ? 'Este turno já começou.' : motivoBloqueio(db.plantoes, u.id, { data, turno }),
+    }))
+    .sort((a, b) => a.equipe.localeCompare(b.equipe) || Number(Boolean(a.bloqueio)) - Number(Boolean(b.bloqueio)) || a.nome.localeCompare(b.nome));
+});
+
+// RN19 — gestor escala um colaborador
+rota('POST', '/escala', ({ usuario, corpo }) => {
+  exigirPerfil(usuario, 'gestor');
+  const data = validarData(corpo.data);
+  const turno = corpo.turno;
+  if (!TURNOS.includes(turno)) throw new ErroHttp(400, 'Turno inválido.');
+  const colaborador = db.usuarios.find((u) => u.id === corpo.usuarioId && u.perfil === 'colaborador');
+  if (!colaborador) throw new ErroHttp(400, 'Escolha um colaborador.');
+  if (jaComecou({ data, turno })) throw new ErroHttp(400, 'Não é possível escalar em um turno que já começou.');
+  if (diferencaDias(hojeIso(), data) > 90) throw new ErroHttp(400, 'Só é possível escalar até 90 dias à frente.');
+  const motivo = motivoBloqueio(db.plantoes, colaborador.id, { data, turno });
+  if (motivo) throw new ErroHttp(409, `${colaborador.nome} não pode ser escalado(a). ${motivo}`);
+  const plantao = {
+    id: 'p-' + crypto.randomUUID(),
+    usuarioId: colaborador.id,
+    data,
+    turno,
+    origem: 'gestor',
+    criadoPor: usuario.id,
+    criadoEm: new Date().toISOString(),
+  };
+  db.plantoes.push(plantao);
+  registrarEscala(usuario, 'escalou', plantao);
+  salvar();
+  return plantao;
+});
+
+// RN20 — gestor tira um plantão da escala
+rota('DELETE', '/escala/:plantaoId', ({ usuario, params, query }) => {
+  exigirPerfil(usuario, 'gestor');
+  const indice = db.plantoes.findIndex((p) => p.id === params.plantaoId);
+  if (indice < 0) throw new ErroHttp(404, 'Plantão não encontrado.');
+  const plantao = db.plantoes[indice];
+  if (jaComecou(plantao)) throw new ErroHttp(409, 'Não é possível remover um plantão que já começou.');
+  if (trocaAtivaDoPlantao(plantao.id)) {
+    throw new ErroHttp(409, 'Há uma troca em andamento para este plantão. Decida a troca antes de mexer na escala.');
+  }
+  db.plantoes.splice(indice, 1);
+  db.plantoesRemovidos.push({ ...plantao, removidoEm: new Date().toISOString(), removidoPor: usuario.id });
+  registrarEscala(usuario, 'removeu', plantao, String(query.motivo || '').trim());
+  salvar();
+  return { ok: true };
+});
+
+// Registro das alterações manuais na escala
+rota('GET', '/escala/registros', ({ usuario }) => {
+  exigirPerfil(usuario, 'gestor');
+  return db.registrosEscala
+    .slice(-50)
+    .reverse()
+    .map((r) => ({ ...r, por: resumoUsuario(r.porId)?.nome ?? '—', colaborador: resumoUsuario(r.usuarioId) }));
 });
 
 // ---------- Servidor HTTP ----------
@@ -407,6 +553,9 @@ const servidor = http.createServer(async (req, res) => {
     console.log(`${req.method} ${url.pathname} ${status} ${Date.now() - inicio}ms`);
   }
 });
+
+estenderEscalas();
+setInterval(estenderEscalas, 60 * 60 * 1000); // confere de hora em hora (vira o dia sem reiniciar)
 
 servidor.listen(PORTA, '0.0.0.0', () => {
   console.log(`TrocaPlantão API rodando em http://0.0.0.0:${PORTA}`);
