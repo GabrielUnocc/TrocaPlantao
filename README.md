@@ -1,138 +1,75 @@
 # Troca Plantão
 
-Aplicativo mobile para atendentes de suporte (N1, N2, N3) e líderes/gestores solicitarem e gerenciarem trocas de turno de forma prática.
+App mobile para atendentes de suporte (N1, N2, N3) e gestores organizarem as trocas de turno/plantão.
+Trabalho da disciplina de Desenvolvimento de Dispositivos Móveis.
 
 ## Funcionalidades
 
-- Cadastro e login de usuários
-- Publicação de solicitações de troca de turno
-- Seleção de equipe, data, turno e nível (N1, N2, N3 ou Líder)
-- Visualização e gerenciamento das próprias solicitações
+**Atendente**
+- Login e cadastro
+- Feed com as trocas disponíveis dos colegas
+- Publicar uma troca (equipe, data, turno e nível)
+- Acompanhar as próprias trocas (cancelar ou confirmar proposta)
+
+**Gestor** (login: `gestor@trocaplantao.com` / senha: `gestor123`)
+- Painel com resumo das trocas
+- Aprovar ou recusar trocas, com alerta de conflitos
+- Gerenciar a equipe (férias, afastamento e limite de trocas no mês)
+
+Os dados são fixos no código (sem backend), como pedido na disciplina.
 
 ## Tecnologias
 
-- [React Native](https://reactnative.dev/)
-- [Expo](https://expo.dev/) SDK 57
-- [Expo Router](https://docs.expo.dev/router/introduction/) (navegação baseada em arquivos)
+- React Native com Expo SDK 57
+- Expo Router
 - TypeScript
+- Context API
 
----
+## Como rodar
 
-## Como rodar o projeto
-
-> **Resumo rápido** (se você já tem Node.js, Git e o Expo Go):
->
-> ```bash
-> git clone https://github.com/GabrielUnocc/TrocaPlantao.git
-> cd TrocaPlantao/TrocaPlantaoExpo
-> npm install
-> npx expo start
-> ```
-
-### 1. Pré-requisitos
-
-| Ferramenta | Como verificar | Onde baixar |
-|---|---|---|
-| Node.js (versão LTS) | `node --version` | [nodejs.org](https://nodejs.org) |
-| Git | `git --version` | [git-scm.com](https://git-scm.com) |
-| Expo Go (no celular) | — | [Android](https://play.google.com/store/apps/details?id=host.exp.exponent) · [iPhone](https://apps.apple.com/app/expo-go/id982107779) |
-
-No Linux (Ubuntu/Debian), dá para instalar o Node.js e o Git pelo terminal:
-
-```bash
-curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash -
-sudo apt-get install -y nodejs git
-```
-
-Depois de instalar, feche e abra o terminal novamente.
-
-### 2. Clonar o repositório
+Precisa ter o Node.js (LTS) e o Git instalados.
 
 ```bash
 git clone https://github.com/GabrielUnocc/TrocaPlantao.git
 cd TrocaPlantao/TrocaPlantaoExpo
-```
-
-> O código do app fica dentro da pasta **`TrocaPlantaoExpo`**. Todos os comandos abaixo devem ser rodados dentro dela.
-
-### 3. Instalar as dependências
-
-```bash
 npm install
-```
-
-Pode demorar alguns minutos na primeira vez.
-
-### 4. Rodar o app
-
-```bash
 npx expo start
 ```
 
-O terminal vai exibir um QR code:
+Depois é só ler o QR code com o app Expo Go no celular (mesma rede Wi-Fi do computador)
+ou apertar `a` no terminal para abrir no emulador Android.
 
-- **Android:** abra o Expo Go e escaneie o QR code
-- **iPhone:** abra a câmera, aponte para o QR code e toque na notificação
-- **Emulador Android:** pressione `a` no terminal
-- **Navegador:** pressione `w` no terminal
+Se o celular não conectar, tente `npx expo start --tunnel`.
 
-> O celular e o computador precisam estar na **mesma rede Wi-Fi**.
+## Gerando o APK
 
-### Scripts disponíveis
-
-Rode dentro de `TrocaPlantaoExpo`:
-
-| Comando | O que faz |
-|---|---|
-| `npm start` | Inicia o servidor do Expo |
-| `npm run android` | Abre no emulador/dispositivo Android |
-| `npm run ios` | Abre no simulador iOS (somente macOS) |
-| `npm run web` | Abre no navegador |
-| `npm run lint` | Verifica o código com o ESLint |
-
----
-
-## Problemas comuns
-
-**"Unable to find expo in this project" ou "Error loading Metro config"**
-Confira se você está dentro da pasta `TrocaPlantaoExpo` e rode `npm install` novamente.
-
-**App não carrega no Expo Go / "Network response timed out"**
-Verifique se celular e computador estão na mesma rede Wi-Fi. Se não resolver, use o modo tunnel:
+Pelo EAS (nuvem da Expo):
 
 ```bash
-npx expo start --tunnel
+npm install -g eas-cli
+eas login
+eas build -p android --profile preview
 ```
 
-**"Command not found: npm"**
-O Node.js não foi instalado corretamente. Reinstale pelo passo 1.
+Ou localmente, com o Android Studio instalado e o emulador aberto:
 
-**App abre em tela branca ou trava**
-No terminal do Expo, pressione `r` para recarregar.
+```bash
+npx expo run:android --variant release
+```
 
----
+O APK gerado fica em `android/app/build/outputs/apk/release/`.
 
-## Estrutura do repositório
+## Estrutura
 
 ```
-TrocaPlantao/
-├── README.md
-└── TrocaPlantaoExpo/             # Projeto Expo (o app)
-    ├── app/                      # Telas (rotas do Expo Router)
-    │   ├── _layout.tsx           # Layout raiz
-    │   ├── index.tsx             # Redireciona para /login
-    │   ├── login.tsx             # Tela de login
-    │   ├── register.tsx          # Tela de cadastro
-    │   └── (tabs)/
-    │       ├── _layout.tsx       # Barra de abas
-    │       ├── index.tsx         # Feed de trocas disponíveis
-    │       ├── criar.tsx         # Nova solicitação de troca
-    │       └── minhas-trocas.tsx # Perfil e histórico
-    ├── components/
-    │   ├── atoms/                # InputField, PrimaryButton
-    │   └── ui/                   # Ícones
-    ├── hooks/
-    ├── assets/                   # Imagens e ícones do app
-    ├── app.json                  # Configurações do app
-    └── package.json              # Dependências e scripts
+TrocaPlantaoExpo/
+  app/
+    login.tsx, register.tsx
+    (tabs)/      telas do atendente (trocas, criar, minhas-trocas)
+    gestor/      telas do gestor (painel, aprovacoes, equipe)
+  components/
+    atoms/       InputField e PrimaryButton
+    molecules/   LoginForm (campos + botão de login)
+  hooks/         use-atendente e use-gestor (Context API)
+  constants/     dados fixos e funções de data
 ```
