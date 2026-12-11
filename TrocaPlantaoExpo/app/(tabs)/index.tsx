@@ -1,309 +1,84 @@
 import { useState } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  StyleSheet,
-  TouchableOpacity,
-  Alert,
-  SafeAreaView,
-} from 'react-native';
+import { StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
+import { AppText } from '@/components/atoms/AppText';
+import { Carregando, ErroComRetry } from '@/components/molecules/EstadoTela';
+import { TrocaList } from '@/components/organisms/TrocaList';
+import { TelaTemplate } from '@/components/templates/TelaTemplate';
+import { useAuth } from '@/hooks/use-auth';
+import { useRequisicao } from '@/hooks/useRequisicao';
+import { mensagemDeErro } from '@/services/api';
+import { aceitarTroca, listarTrocasDisponiveis } from '@/services/trocasApi';
+import { Troca } from '@/types/troca';
+import { formatarData } from '@/utils/datas';
+import { avisar, confirmar } from '@/utils/dialogos';
 
-type Troca = {
-  id: string;
-  atendente: string;
-  matricula: string;
-  nivel: string;
-  equipe: string;
-  dataTurno: string;
-  turno: string;
-  dataDesejada: string;
-};
+// RN03 + RN04: trocas abertas de colegas, com o botão "Aceitar"
+export default function DisponiveisScreen() {
+  const router = useRouter();
+  const { usuario } = useAuth();
+  const { estado, dados, erro, atualizando, recarregar, atualizar } = useRequisicao(listarTrocasDisponiveis);
+  const [aceitandoId, setAceitandoId] = useState<string | null>(null);
+  const trocas = dados ?? [];
 
-const TROCAS: Troca[] = [
-  {
-    id: '1',
-    atendente: 'Rafael Lima',
-    matricula: 'MAT-12345',
-    nivel: 'N2',
-    equipe: 'Suporte TI',
-    dataTurno: '15/09/2026',
-    turno: '07:00 – 19:00',
-    dataDesejada: '18/09/2026',
-  },
-  {
-    id: '2',
-    atendente: 'Ana Costa',
-    matricula: 'MAT-67890',
-    nivel: 'N1',
-    equipe: 'Atendimento ao Cliente',
-    dataTurno: '20/09/2026',
-    turno: '19:00 – 07:00',
-    dataDesejada: '22/09/2026',
-  },
-  {
-    id: '3',
-    atendente: 'Carlos Mendes',
-    matricula: 'MAT-11111',
-    nivel: 'N3',
-    equipe: 'Infraestrutura',
-    dataTurno: '17/09/2026',
-    turno: '07:00 – 19:00',
-    dataDesejada: '19/09/2026',
-  },
-  {
-    id: '4',
-    atendente: 'Juliana Torres',
-    matricula: 'MAT-22222',
-    nivel: 'N2',
-    equipe: 'Suporte TI',
-    dataTurno: '25/09/2026',
-    turno: '19:00 – 07:00',
-    dataDesejada: '27/09/2026',
-  },
-  {
-    id: '5',
-    atendente: 'Fernando Souza',
-    matricula: 'MAT-33333',
-    nivel: 'N1',
-    equipe: 'Atendimento ao Cliente',
-    dataTurno: '28/09/2026',
-    turno: '07:00 – 19:00',
-    dataDesejada: '30/09/2026',
-  },
-];
+  // Mensagem do exemplo de useEffect da aula. Como ela só depende da lista,
+  // o React recomenda calculá-la direto na renderização (o lint do React Compiler
+  // não permite setState síncrono dentro de useEffect).
+  let message: string;
+  if (trocas.length === 0) {
+    message = 'Nenhuma troca disponível no momento';
+  } else if (trocas.length === 1) {
+    message = 'Existe 1 plantão esperando cobertura';
+  } else {
+    message = `Existem ${trocas.length} plantões esperando cobertura`;
+  }
 
-function TrocaCard({ troca, onSolicitar }: { troca: Troca; onSolicitar: (id: string) => void }) {
-  return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View style={styles.avatarCircle}>
-          <Text style={styles.avatarText}>{troca.atendente.charAt(0)}</Text>
-        </View>
-        <View style={styles.cardHeaderInfo}>
-          <Text style={styles.medicoName}>{troca.atendente}</Text>
-          <Text style={styles.crmText}>{troca.matricula}</Text>
-        </View>
-        <View style={styles.especialidadeBadge}>
-          <Text style={styles.especialidadeText}>{troca.nivel}</Text>
-        </View>
-      </View>
-
-      <View style={styles.hospitalRow}>
-        <Text style={styles.hospitalIcon}>💼</Text>
-        <Text style={styles.hospitalText}>{troca.equipe}</Text>
-      </View>
-
-      <View style={styles.datesRow}>
-        <View style={styles.dateBlock}>
-          <Text style={styles.dateLabel}>Oferece</Text>
-          <Text style={styles.dateValue}>{troca.dataTurno}</Text>
-          <Text style={styles.turnoText}>{troca.turno}</Text>
-        </View>
-        <View style={styles.arrowBlock}>
-          <Text style={styles.arrow}>⇄</Text>
-        </View>
-        <View style={styles.dateBlock}>
-          <Text style={styles.dateLabel}>Deseja</Text>
-          <Text style={styles.dateValue}>{troca.dataDesejada}</Text>
-          <Text style={styles.turnoText}>Qualquer turno</Text>
-        </View>
-      </View>
-
-      <TouchableOpacity
-        style={styles.solicitarButton}
-        onPress={() => onSolicitar(troca.id)}>
-        <Text style={styles.solicitarText}>Solicitar Troca</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
-export default function TrocasScreen() {
-  const [trocas] = useState(TROCAS);
-
-  function handleSolicitar(id: string) {
-    const troca = trocas.find((t) => t.id === id);
-    Alert.alert(
-      'Solicitação Enviada',
-      `Sua solicitação de troca com ${troca?.atendente} foi enviada. Aguarde a confirmação.`,
-      [{ text: 'OK' }]
+  async function handleAceitar(troca: Troca) {
+    const ok = await confirmar(
+      'Aceitar troca',
+      `Você vai cobrir o plantão de ${troca.solicitante.nome} em ${formatarData(troca.plantao.data)} (${troca.plantao.turno}). ` +
+        'A troca ainda precisa ser aprovada pelo gestor.',
+      'Aceitar'
     );
+    if (!ok) return;
+    setAceitandoId(troca.id);
+    try {
+      await aceitarTroca(troca.id);
+      avisar('Troca aceita', 'Agora ela aguarda a aprovação do gestor. Acompanhe em "Minhas trocas".');
+      recarregar();
+    } catch (e) {
+      avisar('Não foi possível aceitar', mensagemDeErro(e));
+    } finally {
+      setAceitandoId(null);
+    }
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headerGreeting}>Bom dia 👋</Text>
-          <Text style={styles.headerTitle}>Trocas Disponíveis</Text>
-        </View>
-        <View style={styles.countBadge}>
-          <Text style={styles.countText}>{trocas.length}</Text>
-        </View>
-      </View>
-
-      <FlatList
-        data={trocas}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <TrocaCard troca={item} onSolicitar={handleSolicitar} />
-        )}
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
-      />
-    </SafeAreaView>
+    <TelaTemplate titulo="Trocas disponíveis" subtitulo={`Olá, ${usuario?.nome.split(' ')[0] ?? ''} 👋`}>
+      {estado === 'loading' || estado === 'idle' ? (
+        <Carregando />
+      ) : estado === 'error' ? (
+        <ErroComRetry mensagem={erro} onRetry={recarregar} />
+      ) : (
+        <TrocaList
+          trocas={trocas}
+          cabecalho={<AppText style={styles.mensagem}>{message} · equipe {usuario?.equipe}</AppText>}
+          onPressItem={(t) => router.push({ pathname: '/troca/[id]', params: { id: t.id } })}
+          acaoDoItem={(t) =>
+            t.bloqueio
+              ? { title: 'Você não pode cobrir', variant: 'secondary', onPress: () => {}, disabled: true, aviso: t.bloqueio }
+              : { title: 'Aceitar e cobrir plantão', onPress: () => handleAceitar(t), loading: aceitandoId === t.id }
+          }
+          vazioTitulo="Nenhuma troca aberta"
+          vazioSubtitulo="Quando um colega da sua equipe publicar um plantão, ele aparece aqui."
+          atualizando={atualizando}
+          onAtualizar={atualizar}
+        />
+      )}
+    </TelaTemplate>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0F1923',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 12,
-  },
-  headerGreeting: {
-    fontSize: 14,
-    color: '#596579',
-    marginBottom: 2,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  countBadge: {
-    backgroundColor: '#2775F6',
-    borderRadius: 20,
-    width: 36,
-    height: 36,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  countText: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 16,
-  },
-  list: {
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-  },
-  card: {
-    backgroundColor: '#162030',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#2775F6',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-  },
-  avatarText: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 18,
-  },
-  cardHeaderInfo: {
-    flex: 1,
-  },
-  medicoName: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 15,
-  },
-  crmText: {
-    color: '#596579',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  especialidadeBadge: {
-    backgroundColor: '#1E2A38',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  especialidadeText: {
-    color: '#2775F6',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  hospitalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1E2A38',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 12,
-  },
-  hospitalIcon: {
-    fontSize: 14,
-    marginRight: 6,
-  },
-  hospitalText: {
-    color: '#AABBC9',
-    fontSize: 13,
-  },
-  datesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  dateBlock: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  dateLabel: {
-    fontSize: 11,
-    color: '#596579',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  dateValue: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  turnoText: {
-    fontSize: 11,
-    color: '#596579',
-    marginTop: 2,
-  },
-  arrowBlock: {
-    paddingHorizontal: 12,
-  },
-  arrow: {
-    fontSize: 20,
-    color: '#2775F6',
-  },
-  solicitarButton: {
-    backgroundColor: '#2775F6',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  solicitarText: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
+  mensagem: { marginBottom: 12 },
 });

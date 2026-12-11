@@ -1,22 +1,49 @@
-import { TextInput, TextInputProps, StyleSheet } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Cores } from '@/constants/cores';
 
-export function InputField({ style, ...props }: TextInputProps) {
+// Mesma assinatura da aula "Hooks, Formulários e Listas":
+// label + value + placeholder + onChangeText + attributes (props extras do TextInput).
+// Acrescentamos `error` para mostrar a validação embaixo do campo.
+type InputFieldProps = {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChangeText: (text: string) => void;
+  error?: string;
+  attributes?: React.ComponentProps<typeof TextInput>;
+};
+
+export function InputField({ label, value, placeholder, onChangeText, error, attributes }: InputFieldProps) {
   return (
-    <TextInput
-      placeholderTextColor="#596579"
-      style={[styles.base, style]}
-      {...props}
-    />
+    <View style={styles.container}>
+      <Text style={styles.label}>{label}</Text>
+
+      <TextInput
+        value={value}
+        placeholder={placeholder}
+        onChangeText={onChangeText}
+        placeholderTextColor={Cores.textoFraco}
+        {...attributes}
+        style={[styles.input, error ? styles.inputErro : null, attributes?.style]}
+      />
+
+      {error ? <Text style={styles.erro}>{error}</Text> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  base: {
+  container: { marginBottom: 14 },
+  label: { fontSize: 13, color: Cores.textoSecundario, marginBottom: 6, fontWeight: '500' },
+  input: {
     borderWidth: 1,
-    borderColor: '#596579',
-    borderRadius: 8,
-    padding: 14,
-    color: '#FFFFFF',
-    marginBottom: 12,
+    borderColor: Cores.borda,
+    borderRadius: 10,
+    padding: 13,
+    color: Cores.texto,
+    backgroundColor: Cores.fundo,
+    fontSize: 15,
   },
+  inputErro: { borderColor: Cores.perigo },
+  erro: { color: Cores.perigo, fontSize: 12, marginTop: 4 },
 });

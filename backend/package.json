@@ -1,0 +1,11 @@
+{
+  "name": "trocaplantao-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API REST do TrocaPlantão (Node.js puro, sem dependências)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "reset": "node server.js --reset"
+  }
+}

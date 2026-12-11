@@ -1,30 +1,30 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import React from 'react';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { GestorProvider, useGestor } from '@/hooks/use-gestor';
+import { Cores } from '@/constants/cores';
+import { useAuth } from '@/hooks/use-auth';
 
-function GestorTabs() {
-  const { trocas } = useGestor();
-  const pendentes = trocas.filter((t) => t.status === 'pendente').length;
+// Bottom Bar do gestor: Dashboard, Aprovações e Escala do dia
+export default function GestorLayout() {
+  const { usuario, carregando } = useAuth();
+  if (!carregando && !usuario) return <Redirect href="/login" />;
+  if (usuario && usuario.perfil !== 'gestor') return <Redirect href="/(tabs)" />;
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#2775F6',
-        tabBarInactiveTintColor: '#596579',
-        tabBarStyle: {
-          backgroundColor: '#162030',
-          borderTopColor: '#1E2A38',
-        },
+        tabBarActiveTintColor: Cores.primaria,
+        tabBarInactiveTintColor: Cores.textoFraco,
+        tabBarStyle: { backgroundColor: Cores.superficie, borderTopColor: Cores.superficieAlta },
         headerShown: false,
         tabBarButton: HapticTab,
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Painel',
+          title: 'Dashboard',
           tabBarIcon: ({ color }) => <IconSymbol size={26} name="chart.bar.fill" color={color} />,
         }}
       />
@@ -32,28 +32,16 @@ function GestorTabs() {
         name="aprovacoes"
         options={{
           title: 'Aprovações',
-          tabBarBadge: pendentes > 0 ? pendentes : undefined,
-          tabBarBadgeStyle: { backgroundColor: '#F5A623', color: '#0F1923' },
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={26} name="checkmark.circle.fill" color={color} />
-          ),
+          tabBarIcon: ({ color }) => <IconSymbol size={26} name="checkmark.circle.fill" color={color} />,
         }}
       />
       <Tabs.Screen
-        name="equipe"
+        name="escala"
         options={{
-          title: 'Equipe',
-          tabBarIcon: ({ color }) => <IconSymbol size={26} name="person.3.fill" color={color} />,
+          title: 'Escala do dia',
+          tabBarIcon: ({ color }) => <IconSymbol size={26} name="calendar" color={color} />,
         }}
       />
     </Tabs>
-  );
-}
-
-export default function GestorLayout() {
-  return (
-    <GestorProvider>
-      <GestorTabs />
-    </GestorProvider>
   );
 }
